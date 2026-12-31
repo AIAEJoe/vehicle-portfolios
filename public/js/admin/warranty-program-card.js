@@ -3,22 +3,23 @@
 import { sb, html, mount, must, $, on, errMsg, toast, vTitle, clearDealerCache } from '../core.js';
 import { resetAdminContext } from './layout.js';
 import { isShorthand } from '../buyers-guide.js';
-import { DEFAULT_PROGRAM, programStatus } from '../warranty-program.js';
+import { DEFAULT_PROGRAM, EUROPEAN_MAKES, programStatus, programEligibility, mentionsProgram, hasRules, rulesSummary } from '../warranty-program.js';
 
 export async function warrantyProgramCard(box, { dealership, onSaved }) {
   const D = dealership.id;
   let p = dealership.bg_program;
   let draft = JSON.parse(JSON.stringify(p || DEFAULT_PROGRAM));
+  const BG = { as_is: 'As Is', implied_only: 'Implied warranties only', dealer_warranty: 'a different dealer warranty' };
   let cars = [];
   async function loadCars() {
     cars = must(await sb.from('vehicles')
-      .select('id,year,make,model,trim,stock_number,condition,status,description,bg_warranty,bg_warranty_type,bg_labor_pct,bg_parts_pct,bg_deductible,bg_systems,bg_program')
+      .select('id,year,make,model,trim,stock_number,mileage,condition,status,description,bg_warranty,bg_warranty_type,bg_labor_pct,bg_parts_pct,bg_deductible,bg_systems,bg_program')
       .eq('dealership_id', D).in('status', ['published', 'draft']).in('condition', ['used', 'certified']).limit(2000));
   }
   try { await loadCars(); } catch (e) { mount(box, html`<div class="card"><h2>Dealer warranty program</h2><div class="notice bad">${errMsg(e)}</div></div>`); return; }
 
   function draw() {
-    const groups = { missing: [], outdated: [], applied: [] };
+    const groups = { missing: [], outdated: [], applied: [], ineligible: [] };
     if (p) for (const v of cars) { const s = programStatus(v, p); if (groups[s]) groups[s].push(v); }
     const todo = [...groups.missing, ...groups.outdated];
     mount(box, html`<form class="card" id="wp-form"><h2>Dealer warranty program</h2>
@@ -27,8 +28,17 @@ export async function warrantyProgramCard(box, { dealership, onSaved }) {
       <div class="grid2 stack-sm">
         <div><label for="wp-name">Program name</label><input id="wp-name" data-k="name" value="${draft.name}"></div>
         <div><label for="wp-match">Look for these words in vehicle descriptions</label><input id="wp-match" data-k="match" value="${draft.match}">
-          <div class="hint">Any order, any case; "limited" is ignored.</div></div>
+          <div class="hint">Any order, any case; "limited" is ignored. Used to catch ads that mention the program.</div></div>
       </div>
+      <h3 style="margin:14px 0 4px">Which cars qualify</h3>
+      <div class="grid3">
+        <div><label for="wp-year">Oldest model year covered</label><input id="wp-year" data-k="min_model_year" type="number" min="1980" max="2100" value="${draft.min_model_year ?? ''}">
+          <div class="hint">Update this each year.</div></div>
+        <div><label for="wp-miles">Mileage must be under</label><input id="wp-miles" data-k="max_miles" type="number" min="0" step="1000" value="${draft.max_miles ?? ''}"></div>
+      </div>
+      <label for="wp-makes">Brands not covered</label>
+      <textarea id="wp-makes" rows="2">${(draft.excluded_makes || []).join(', ')}</textarea>
+      <div class="hint">Comma-separated. <button type="button" class="linkish" id="wp-euro">Use the European brands list</button>. Leave the year, mileage and brands blank to go by the description wording only.</div>
       <div class="grid3">
         <div><label for="wp-labor">Dealer pays % of labor</label><input id="wp-labor" data-k="labor_pct" type="number" min="0" max="100" value="${draft.labor_pct}"></div>
         <div><label for="wp-parts">Dealer pays % of parts</label><input id="wp-parts" data-k="parts_pct" type="number" min="0" max="100" value="${draft.parts_pct}"></div>
@@ -48,15 +58,20 @@ export async function warrantyProgramCard(box, { dealership, onSaved }) {
       ${p ? html`<p class="hint">Changing the terms doesn't change cars already done; they show below as "older terms" until you apply again.</p>` : ''}
     </form>
     ${p ? html`<div class="card" id="wp-cars"><h2>Cars and the ${p.name}</h2>
+      ${hasRules(p) ? html`<p class="small" style="margin-top:0">Qualifies: used cars ${rulesSummary(p)}.</p>` : ''}
       <p class="sub small" style="margin-top:0">${groups.applied.length} used car${groups.applied.length === 1 ? ' has' : 's have'} it on their Buyers Guide.
         ${todo.length ? `${todo.length} need${todo.length === 1 ? 's' : ''} it:` : 'Nothing to do.'}</p>
       ${todo.length ? html`<div class="wp-list">${todo.map((v) => html`<label class="check wp-car"><input type="checkbox" data-car="${v.id}" checked>
           <span><a href="/admin/vehicles/${v.id}#guide">${vTitle(v)}</a>${v.stock_number ? ` · Stock ${v.stock_number}` : ''}<br>
           <span class="small ${groups.missing.includes(v) ? 'wp-warn' : 'sub'}">${groups.missing.includes(v)
-            ? `Description mentions it; Buyers Guide shows ${{ as_is: 'As Is', implied_only: 'Implied warranties only', dealer_warranty: 'a different dealer warranty' }[v.bg_warranty] || 'As Is (pending)'}`
+            ? `${mentionsProgram(v.description, p.match) ? 'Description mentions it' : 'Qualifies'}; Buyers Guide shows ${BG[v.bg_warranty] || 'As Is (pending)'}`
             : 'Has the program with older terms'}</span></span></label>`)}</div>
         <button type="button" class="btn" id="wp-apply" style="margin-top:12px">Apply to selected cars</button>
         <p class="hint">Only cars you tick change. Reprint each one's Buyers Guide afterwards.</p>` : ''}
+      ${groups.ineligible.length ? html`<h3 style="margin:16px 0 4px" class="wp-warn">Advertised or applied, but doesn't qualify (${groups.ineligible.length})</h3>
+        <p class="hint" style="margin-top:0">Fix the description, or the Buyers Guide on the car, so the ad and the window match.</p>
+        <ul class="wp-list">${groups.ineligible.map((v) => html`<li><a href="/admin/vehicles/${v.id}#guide">${vTitle(v)}</a>${v.stock_number ? ` · Stock ${v.stock_number}` : ''}<br>
+          <span class="small wp-warn">${v.bg_program === p.name ? 'Buyers Guide has it' : 'Description mentions it'}: ${programEligibility(v, p).reasons.join('; ')}</span></li>`)}</ul>` : ''}
     </div>` : ''}`);
     drawSystems();
   }
@@ -72,6 +87,8 @@ export async function warrantyProgramCard(box, { dealership, onSaved }) {
   on(box, 'input', '[data-k]', (e, el) => { draft[el.dataset.k] = el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value; });
   on(box, 'input', '[data-sys]', (e, el) => { draft.systems[Number(el.dataset.sys)][el.dataset.f] = el.value; });
   on(box, 'change', '[data-f=system]', () => drawSystems());
+  on(box, 'click', '#wp-euro', () => { draft.excluded_makes = [...EUROPEAN_MAKES]; $('#wp-makes', box).value = EUROPEAN_MAKES.join(', '); });
+  on(box, 'input', '#wp-makes', (e, el) => { draft.excluded_makes = el.value.split(',').map((s) => s.trim()).filter(Boolean); });
   on(box, 'click', '#wp-sys-add', () => { draft.systems.push({ system: '', duration: draft.systems[0] ? draft.systems[0].duration : '' }); drawSystems(); });
   on(box, 'click', '[data-sys-del]', (e, b) => { draft.systems.splice(Number(b.dataset.sysDel), 1); drawSystems(); });
   on(box, 'submit', '#wp-form', async (e) => {

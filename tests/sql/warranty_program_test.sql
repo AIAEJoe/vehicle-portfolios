@@ -64,6 +64,28 @@ select pg_temp.check((select bg_program->>'match' = 'lifetime warranty' and json
   and bg_program->'systems'->0->>'system' like 'Engine:%' and bg_program->'systems'->1->>'system' like 'Transmission%'
   and bg_program->'systems'->1->>'duration' like '%no mileage limit (not transferable)%' and bg_program->>'sticker_line' like '%unlimited time & miles%'
   and bg_program->>'name' = 'Lifetime Limited Powertrain Warranty' from dealerships where slug = 'nsbchevy'), 'wording update keeps systems in order and only changes match, durations and sticker line');
+-- eligibility: 2018 or newer, under 100,000 miles, not a European brand
+\ir ../../supabase/data-2026-12-31-nsb-warranty-eligibility.sql
+select pg_temp.check((select (bg_program->>'min_model_year')::int = 2018 and (bg_program->>'max_miles')::int = 100000
+  and bg_program->'excluded_makes' ? 'BMW' and bg_program->>'match' = 'lifetime warranty' from dealerships where slug = 'nsbchevy'), 'NSB rules added, other terms kept');
+insert into vehicles (dealership_id, condition, year, make, model, mileage, vin)
+select id, 'used', y, mk, md, mi, vn from dealerships, (values
+  (2020, 'Toyota', 'Camry', 45000, 'ELGXX000000000001'), (2017, 'Chevrolet', 'Malibu', 40000, 'ELGXX000000000002'),
+  (2021, 'BMW', 'X3', 30000, 'ELGXX000000000003'), (2020, 'Honda', 'Accord', 100000, 'ELGXX000000000004'),
+  (2022, 'mercedes benz', 'GLC', 20000, 'ELGXX000000000005'), (2019, 'Hyundai', 'Tucson', null, 'ELGXX000000000006'),
+  (2018, 'Tesla', 'Model 3', 99999, 'ELGXX000000000007')) t(y, mk, md, mi, vn) where slug = 'nsbchevy';
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.check(public.vp_apply_bg_program((select array_agg(id) from vehicles where vin like 'ELGXX%')) = 2, 'only cars that qualify get the program');
+reset role;
+select pg_temp.check((select array_agg(vin order by vin) from vehicles where vin like 'ELGXX%' and bg_program is not null) = array['ELGXX000000000001', 'ELGXX000000000007'],
+  'Toyota 2020 at 45k and Tesla 2018 at 99,999 qualify; 2017, BMW, 100,000 miles, Mercedes and unknown mileage do not');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.fails($$update dealerships set bg_program = bg_program || '{"min_model_year":"2018"}' where slug = 'nsbchevy'$$, 'oldest model year', 'year must be a number');
+select pg_temp.fails($$update dealerships set bg_program = bg_program || '{"max_miles":0}' where slug = 'nsbchevy'$$, 'mileage limit', 'mileage limit must be positive');
+reset role;
+delete from vehicles where vin like 'ELGXX%';
 delete from vehicles where vin = '3GNKBHR40SS000001';
 update vehicles set bg_warranty = null where id = pg_temp.jeep();
 update dealerships set bg_program = null where slug = 'nsbchevy';

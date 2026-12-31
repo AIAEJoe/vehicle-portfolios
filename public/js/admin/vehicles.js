@@ -64,7 +64,9 @@ export default async function vehicles(el) {
               ${v.salesperson ? ` · ${v.salesperson.full_name}` : ''}${v.source === 'feed' ? ' · feed' : ''}
               ${(v.vehicle_photos || []).length < (ctx.dealership.photo_min || DEFAULT_PHOTO_MIN) ? html` <span class="pill contacted" title="Below the photo standard in Settings">${(v.vehicle_photos || []).length}/${ctx.dealership.photo_min || DEFAULT_PHOTO_MIN} photos</span>` : ''}
               ${needsBuyersGuide(v) && programStatus(v, ctx.dealership.bg_program) === 'missing'
-                ? html` <span class="pill sold" title="The description mentions the ${ctx.dealership.bg_program.name}, but the Buyers Guide doesn't include it.">Warranty missing from Buyers Guide</span>`
+                ? html` <span class="pill sold" title="This car should have the ${ctx.dealership.bg_program.name}, but its Buyers Guide doesn't include it.">Warranty missing from Buyers Guide</span>`
+                : needsBuyersGuide(v) && programStatus(v, ctx.dealership.bg_program) === 'ineligible'
+                ? html` <span class="pill sold" title="Advertised or applied, but the car doesn't qualify for the ${ctx.dealership.bg_program.name}.">Doesn't qualify for warranty</span>`
                 : needsBuyersGuide(v) && resolveGuide(v, ctx.dealership).pending ? html` <span class="pill contacted" title="No warranty terms entered. Customers see the As Is Buyers Guide.">Warranty data pending</span>` : ''}</div>
           </div>
           <div class="stats"><strong>${st.views || 0}</strong> ${st.views === 1 ? 'open' : 'opens'} · <strong>${st.leads || 0}</strong> ${st.leads === 1 ? 'lead' : 'leads'}
