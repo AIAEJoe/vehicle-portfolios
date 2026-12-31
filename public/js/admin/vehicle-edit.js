@@ -9,7 +9,7 @@ import { resizeImage, uploadFile, removeFile } from './media.js';
 import { renderBuyersGuide, resolveGuide, needsBuyersGuide, isShorthand } from '../buyers-guide.js';
 import { chomesTab, chomesBadge, loadChomes } from './chomes-tab.js';
 import { stickerTab, stickerBadge } from './sticker-tab.js';
-import { programStatus } from '../warranty-program.js';
+import { programStatus, programEligibility, mentionsProgram } from '../warranty-program.js';
 import { auditPhotos, DEFAULT_PHOTO_MIN } from '../photo-audit.js';
 import { openMedia, MEDIA_LABEL } from '../media-viewers.js';
 import { makeSortable } from './drag-sort.js';
@@ -80,7 +80,7 @@ export default async function vehicleEdit(el, { id }) {
         ? (ctx.canApprove ? 'This car is waiting for approval. Check the photos, price and Buyers Guide, then press "Approve & publish".' : 'This car is waiting for a manager to approve it. Customers can\'t open it until then.')
         : 'This portfolio is a draft. Customers can\'t open it until you publish.'}</div>` : ''}
       ${v.approved_at ? html`<p class="small sub" style="margin:-6px 0 10px">Approved ${dateTime(v.approved_at)}</p>` : ''}
-      <div class="tabs" role="tablist">${TABS.map(([k, label]) => html`<button role="tab" data-tab="${k}" class="${tab === k ? 'on' : ''}">${label}${k === 'photos' ? html`<span class="badge">${v.vehicle_photos.length}</span>` : ''}${k === 'documents' && v.vehicle_documents.length ? html`<span class="badge">${v.vehicle_documents.length}</span>` : ''}${k === 'guide' && needsBuyersGuide(v) && (resolveGuide(v, ctx.dealership).pending || programStatus(v, ctx.dealership.bg_program) === 'missing') ? html`<span class="badge" title="Warranty data pending, or the description mentions a warranty the Buyers Guide doesn't have">!</span>` : ''}${k === 'chomes' && chomesBadge(v, chomes) ? html`<span class="badge" title="Required CHOMES fields still to fill">${chomesBadge(v, chomes)}</span>` : ''}${k === 'sticker' && stickerBadge(v) ? html`<span class="badge" title="The pricing stack doesn't match the price, so it won't print">!</span>` : ''}</button>`)}</div>
+      <div class="tabs" role="tablist">${TABS.map(([k, label]) => html`<button role="tab" data-tab="${k}" class="${tab === k ? 'on' : ''}">${label}${k === 'photos' ? html`<span class="badge">${v.vehicle_photos.length}</span>` : ''}${k === 'documents' && v.vehicle_documents.length ? html`<span class="badge">${v.vehicle_documents.length}</span>` : ''}${k === 'guide' && needsBuyersGuide(v) && (resolveGuide(v, ctx.dealership).pending || ['missing', 'ineligible'].includes(programStatus(v, ctx.dealership.bg_program))) ? html`<span class="badge" title="Warranty data pending, or the description mentions a warranty the Buyers Guide doesn't have">!</span>` : ''}${k === 'chomes' && chomesBadge(v, chomes) ? html`<span class="badge" title="Required CHOMES fields still to fill">${chomesBadge(v, chomes)}</span>` : ''}${k === 'sticker' && stickerBadge(v) ? html`<span class="badge" title="The pricing stack doesn't match the price, so it won't print">!</span>` : ''}</button>`)}</div>
       <div id="tab"></div>`);
     drawTab();
   }
@@ -546,9 +546,12 @@ export default async function vehicleEdit(el, { id }) {
     mount(box, html`<form id="bg-form" class="card">
       <h2>FTC Buyers Guide</h2>
       ${g.pending ? html`<div class="notice warn"><strong>Warranty data pending.</strong> Customers currently see the <b>AS IS - NO DEALER WARRANTY</b> guide for this vehicle. Enter the warranty terms below, or set a default for all vehicles in <a href="/admin/settings">Settings</a>. Only staff see this message.</div>` : ''}
-      ${(() => { const ps = programStatus(v, d.bg_program); return ps === 'missing' || ps === 'outdated' ? html`<div class="notice warn" id="bg-program">
-        <strong>${ps === 'missing' ? `The description mentions the ${d.bg_program.name}, but this Buyers Guide doesn't include it.` : `This car has the ${d.bg_program.name} with older terms.`}</strong>
-        ${ps === 'missing' ? ' Customers would see a warranty in the ad and a different one on the window.' : ''}
+      ${(() => { const ps = programStatus(v, d.bg_program); if (ps === 'ineligible') { const why = programEligibility(v, d.bg_program).reasons.join('; ');
+        return html`<div class="notice warn" id="bg-program"><strong>${v.bg_program === d.bg_program.name ? `This Buyers Guide has the ${d.bg_program.name}, but the car doesn't qualify` : `The description mentions the ${d.bg_program.name}, but the car doesn't qualify`}</strong> (${why}). Fix the ${v.bg_program === d.bg_program.name ? 'Buyers Guide' : 'description'} so the ad and the window match.</div>`; }
+        const mentioned = !!d.bg_program && mentionsProgram(v.description, d.bg_program.match);
+        return ps === 'missing' || ps === 'outdated' ? html`<div class="notice warn" id="bg-program">
+        <strong>${ps === 'missing' ? (mentioned ? `The description mentions the ${d.bg_program.name}, but this Buyers Guide doesn't include it.` : `This car qualifies for the ${d.bg_program.name}, but its Buyers Guide doesn't include it.`) : `This car has the ${d.bg_program.name} with older terms.`}</strong>
+        ${ps === 'missing' && mentioned ? ' Customers would see a warranty in the ad and a different one on the window.' : ''}
         ${canEdit ? html` <button type="button" class="btn sm" id="bg-apply-program">Apply the ${d.bg_program.name}</button>` : ' Ask a dealership admin to apply it.'}</div>` : ''; })()}
       ${v.bg_program && v.bg_warranty === 'dealer_warranty' ? html`<div class="notice ok">Buyers Guide terms come from the <strong>${v.bg_program}</strong>.</div>` : ''}
       ${!v.bg_warranty && d.bg_default_warranty ? html`<div class="notice">Using your dealership default: <strong>${defaultLabel}</strong>. Choose terms below to override it for this vehicle.</div>` : ''}

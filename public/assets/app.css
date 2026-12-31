@@ -669,3 +669,4 @@ body.mv-open { overflow: hidden; }
 .sorting, .sorting * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 .sort-placeholder { opacity: .3; outline: 2px dashed var(--accent, #f5b301); outline-offset: -2px; }
 .sort-ghost { box-shadow: 0 12px 30px rgba(0,0,0,.28); transform: scale(1.04); opacity: .95; border-radius: 8px; background: #fff; list-style: none; }
+.linkish { background: none; border: 0; padding: 0; color: var(--link, #1a56db); text-decoration: underline; cursor: pointer; font: inherit; }

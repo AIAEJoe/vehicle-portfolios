@@ -451,7 +451,7 @@ function mockPhotoFeed(store = {}) {
   mock((u) => u.includes('/rest/v1/dealerships'), () => [DEALER]);
   mock((u) => u.includes('/rest/v1/dealership_settings'), () => [{ photo_feed_token: 'photo-token', feed_ingest_token: 'secret-token' }]);
   mock((u) => u.includes('/rest/v1/vehicles?'), (u) => { store.vehicles = u; return [
-    { id: 'v1', vin: '1G1YC3D46P5136227', stock_number: '5302353A', year: 2023, make: 'Chevrolet', model: 'Corvette', trim: '3LT, "Z51"', condition: 'used' },
+    { id: 'v1', vin: '1G1YC3D46P5136227', stock_number: '5302353A', year: 2023, make: 'Chevrolet', model: 'Corvette', trim: '3LT, "Z51"', condition: 'used', bg_warranty: 'dealer_warranty', bg_program: 'Lifetime Limited Powertrain Warranty' },
     { id: 'v2', vin: '1GCUYDED5RZ100001', stock_number: 'N1', year: 2024, make: 'Chevrolet', model: 'Silverado 1500', trim: 'LT', condition: 'new' },
     { id: 'v3', vin: null, stock_number: 'NOVIN', year: 2020, make: 'Ford', model: 'F-150', condition: 'used' }]; });
   mock((u) => u.includes('/rest/v1/vehicle_photos?'), (u) => { store.photos = u; return [
@@ -469,9 +469,9 @@ test('photo feed: CSV of shot cars, photos in display order, uploads only, publi
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/csv/);
   const lines = (await res.text()).trim().split('\r\n');
-  assert.equal(lines[0], 'VIN,StockNumber,Year,Make,Model,Trim,Type,PhotoCount,PhotosUpdated,PhotoURLs,VideoURL');
+  assert.equal(lines[0], 'VIN,StockNumber,Year,Make,Model,Trim,Type,PhotoCount,PhotosUpdated,PhotoURLs,VideoURL,WarrantyProgram');
   assert.equal(lines.length, 2, 'only cars with photographer photos and a VIN');
-  assert.equal(lines[1], '1G1YC3D46P5136227,5302353A,2023,Chevrolet,Corvette,"3LT, ""Z51""",Used,2,2026-10-30T16:00:00Z,"https://proj.supabase.co/storage/v1/object/public/media/d1/vehicles/v1/a.jpg,https://proj.supabase.co/storage/v1/object/public/media/d1/vehicles/v1/b.jpg",https://x/walk.mp4');
+  assert.equal(lines[1], '1G1YC3D46P5136227,5302353A,2023,Chevrolet,Corvette,"3LT, ""Z51""",Used,2,2026-10-30T16:00:00Z,"https://proj.supabase.co/storage/v1/object/public/media/d1/vehicles/v1/a.jpg,https://proj.supabase.co/storage/v1/object/public/media/d1/vehicles/v1/b.jpg",https://x/walk.mp4,Lifetime Limited Powertrain Warranty');
   assert.match(store.vehicles, /status=eq\.published/);
   assert.match(store.photos, /source=eq\.upload/);
 });

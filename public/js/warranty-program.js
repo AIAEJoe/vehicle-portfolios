@@ -7,6 +7,11 @@
 // with its administrator (Total Warranty Services) or compliance before applying it to cars.
 // NSB descriptions advertise "Lifetime Warranty - Unlimited Time & Miles": the form sets no mileage limit and runs for as
 // long as the buyer owns the car, so the Buyers Guide says so, along with the limits the form actually has.
+// Who qualifies (NSB, Dec 2026): model year 2018 or newer, under 100,000 miles, any brand except European ones.
+// The oldest year is a number the dealership updates in Settings each year.
+export const EUROPEAN_MAKES = ['Alfa Romeo', 'Aston Martin', 'Audi', 'Bentley', 'BMW', 'Bugatti', 'Ferrari', 'Fiat', 'Jaguar', 'Lamborghini',
+  'Land Rover', 'Lotus', 'Maserati', 'Maybach', 'McLaren', 'Mercedes-Benz', 'MINI', 'Peugeot', 'Polestar', 'Porsche', 'Rolls-Royce', 'Saab',
+  'smart', 'Volkswagen', 'Volvo'];
 const DURATION = 'For as long as the original purchaser owns the vehicle, with no mileage limit (not transferable), subject to the maintenance and inspection requirements in the warranty';
 export const DEFAULT_PROGRAM = {
   name: 'Lifetime Limited Powertrain Warranty',
@@ -22,7 +27,45 @@ export const DEFAULT_PROGRAM = {
   sticker_line: 'Lifetime Limited Powertrain Warranty – unlimited time & miles while you own it',
   banner_text: 'LIFETIME WARRANTY',
   banner_note: 'Limited powertrain · see Buyers Guide',
+  min_model_year: 2018,
+  max_miles: 100000,          // mileage must be under this
+  excluded_makes: EUROPEAN_MAKES,
 };
+
+const makeKey = (m) => String(m || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const ALIASES = { mercedes: 'mercedesbenz', benz: 'mercedesbenz', vw: 'volkswagen', rangerover: 'landrover', mercedesamg: 'mercedesbenz' };
+const keyOf = (m) => ALIASES[makeKey(m)] || makeKey(m);
+/** True when the program has eligibility rules (year, miles or brands) instead of relying on description wording. */
+export const hasRules = (p) => !!p && (p.min_model_year != null || p.max_miles != null || (p.excluded_makes || []).length > 0);
+
+/** { ok, reasons[] } for a car against the program's rules, or null when the program has no rules. */
+export function programEligibility(v, p) {
+  if (!hasRules(p)) return null;
+  const reasons = [];
+  const year = Number(v.year);
+  if (p.min_model_year != null) {
+    if (!year) reasons.push('model year unknown');
+    else if (year < Number(p.min_model_year)) reasons.push(`${year} is older than ${p.min_model_year}`);
+  }
+  if (p.max_miles != null) {
+    const miles = v.mileage == null || v.mileage === '' ? null : Number(v.mileage);
+    if (miles == null || Number.isNaN(miles)) reasons.push('mileage unknown');
+    else if (miles >= Number(p.max_miles)) reasons.push(`${miles.toLocaleString('en-US')} miles (must be under ${Number(p.max_miles).toLocaleString('en-US')})`);
+  }
+  const excluded = new Set((p.excluded_makes || []).map(keyOf));
+  if (excluded.size && excluded.has(keyOf(v.make))) reasons.push(`${v.make} isn't covered`);
+  return { ok: reasons.length === 0, reasons };
+}
+
+/** Plain-language summary of who qualifies, for Settings and the review list. */
+export function rulesSummary(p) {
+  if (!hasRules(p)) return '';
+  const bits = [];
+  if (p.min_model_year != null) bits.push(`${p.min_model_year} or newer`);
+  if (p.max_miles != null) bits.push(`under ${Number(p.max_miles).toLocaleString('en-US')} miles`);
+  if ((p.excluded_makes || []).length) bits.push(`not ${p.excluded_makes.length > 6 ? 'European brands' : p.excluded_makes.join(', ')}`);
+  return bits.join(', ');
+}
 
 // "Lifetime Limited Power-Train Warranty", "lifetime powertrain warranties" and "LIFETIME WARRANTY (powertrain)" all
 // count; words are matched in any order, ignoring "limited", punctuation and case.
@@ -44,12 +87,20 @@ const sameTerms = (v, p) => v.bg_warranty === 'dealer_warranty' && v.bg_warranty
  * Where a vehicle stands with the program:
  *  'applied'  – its Buyers Guide carries the program's current terms
  *  'outdated' – it carries the program, but the terms have changed since
- *  'missing'  – its description mentions the program, but its Buyers Guide doesn't have it  ← a real FTC risk
+ *  'missing'  – it should have the program but its Buyers Guide doesn't: it qualifies under the program's rules,
+ *               or (a program without rules) its description mentions it  ← a real FTC risk when advertised
+ *  'ineligible' – it doesn't qualify under the rules, but its description advertises the program or its Buyers
+ *               Guide already carries it
  *  'none'     – not mentioned and not applied (or not a used vehicle)
  */
 export function programStatus(v, p) {
   if (!p || !used(v)) return 'none';
-  if (v.bg_program === p.name) return sameTerms(v, p) ? 'applied' : 'outdated';
+  const elig = programEligibility(v, p);
+  if (v.bg_program === p.name) {
+    if (elig && !elig.ok) return 'ineligible';
+    return sameTerms(v, p) ? 'applied' : 'outdated';
+  }
+  if (elig) return elig.ok ? 'missing' : (mentionsProgram(v.description, p.match) ? 'ineligible' : 'none');
   return mentionsProgram(v.description, p.match) ? 'missing' : 'none';
 }
 
